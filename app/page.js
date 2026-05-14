@@ -5,6 +5,9 @@ import { useEffect, useRef } from "react";
 export default function Home() {
   const currentImageIndex = useRef(0);
   const sliderRef = useRef(null);
+  const autoDir = useRef(1); // 1 = forward (auto move left), -1 = backward
+  const rafId = useRef(null);
+  const pauseTimeoutRef = useRef(null);
 
   function openModal() {
     const modal = document.getElementById('contactModal');
@@ -50,10 +53,20 @@ export default function Home() {
     if (!card) return;
 
     const cardWidth = card.offsetWidth + 32;
+    // pause autoplay shortly when user manually navigates
+    pauseAuto();
     slider.scrollBy({
       left: direction * cardWidth,
       behavior: 'smooth',
     });
+  }
+
+  function pauseAuto() {
+    autoDir.current = 0;
+    clearTimeout(pauseTimeoutRef.current);
+    pauseTimeoutRef.current = setTimeout(() => {
+      autoDir.current = 1;
+    }, 2500);
   }
 
   function toggleProjectView() {
@@ -152,6 +165,78 @@ export default function Home() {
       slider.removeEventListener('mouseup', handleMouseUp);
       slider.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('click', handleWindowClick);
+    };
+  }, []);
+
+  // Autoplay for projects slider: continuous scroll, reverse while hovering arrows
+  useEffect(() => {
+    const slider = sliderRef.current;
+    if (!slider) return;
+
+    const speed = 0.6; // pixels per frame
+
+    function step() {
+      if (!slider) {
+        rafId.current = requestAnimationFrame(step);
+        return;
+      }
+
+      // only auto when not dragging
+      if (!slider.classList.contains('drag-active') && autoDir.current !== 0) {
+        slider.scrollLeft += speed * autoDir.current;
+
+        // wrap when reaching ends
+        if (slider.scrollLeft + slider.clientWidth >= slider.scrollWidth - 1 && autoDir.current > 0) {
+          slider.scrollLeft = 0;
+        }
+
+        if (slider.scrollLeft <= 0 && autoDir.current < 0) {
+          slider.scrollLeft = Math.max(0, slider.scrollWidth - slider.clientWidth);
+        }
+      }
+
+      rafId.current = requestAnimationFrame(step);
+    }
+
+    rafId.current = requestAnimationFrame(step);
+
+    const prevBtn = document.querySelector('.projects-nav .nav-btn.prev');
+    const nextBtn = document.querySelector('.projects-nav .nav-btn.next');
+
+    function handleEnter() {
+      // immediately jump back to the first (latest) project and pause autoplay
+      if (slider) {
+        try { slider.scrollTo({ left: 0, behavior: 'auto' }); } catch (e) { slider.scrollLeft = 0; }
+      }
+      autoDir.current = 0;
+      clearTimeout(pauseTimeoutRef.current);
+    }
+
+    function handleLeave() {
+      // resume forward autoplay after leaving
+      autoDir.current = 1;
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener('mouseenter', handleEnter);
+      prevBtn.addEventListener('mouseleave', handleLeave);
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener('mouseenter', handleEnter);
+      nextBtn.addEventListener('mouseleave', handleLeave);
+    }
+
+    return () => {
+      cancelAnimationFrame(rafId.current);
+      if (prevBtn) {
+        prevBtn.removeEventListener('mouseenter', handleEnter);
+        prevBtn.removeEventListener('mouseleave', handleLeave);
+      }
+      if (nextBtn) {
+        nextBtn.removeEventListener('mouseenter', handleEnter);
+        nextBtn.removeEventListener('mouseleave', handleLeave);
+      }
+      clearTimeout(pauseTimeoutRef.current);
     };
   }, []);
 
